@@ -4,6 +4,7 @@ import rego.v1
 
 valid_input := {
 	"expectedCommitSha": "abc123",
+	"repository": "test-owner/test-repo",
 	"securityReport": {
 		"status": "completed",
 		"findings": [],
@@ -48,5 +49,52 @@ test_denies_commit_mismatch if {
 				"reference": "sentinel-supply-chain:different",
 			},
 		},
+	})
+}
+
+test_allows_release_with_verified_signature if {
+	allow with input as object.union(valid_input, {
+		"stage": "release",
+		"releaseMetadata": {
+			"commitSha": "abc123",
+			"signatureVerified": true,
+			"image": {
+				"digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				"reference": "ghcr.io/test-owner/test-repo/sentinel-supply-chain@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			},
+		},
+	})
+}
+
+test_denies_release_without_verified_signature if {
+	not allow with input as object.union(valid_input, {
+		"stage": "release",
+		"releaseMetadata": {
+			"commitSha": "abc123",
+			"signatureVerified": false,
+			"image": {
+				"digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				"reference": "ghcr.io/test-owner/test-repo/sentinel-supply-chain@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			},
+		},
+	})
+}
+
+test_denies_release_without_signature_metadata if {
+	not allow with input as object.union(valid_input, {
+		"stage": "release",
+		"releaseMetadata": {
+			"commitSha": "abc123",
+			"image": {
+				"digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				"reference": "ghcr.io/test-owner/test-repo/sentinel-supply-chain@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			},
+		},
+	})
+}
+
+test_denies_release_without_metadata if {
+	not allow with input as object.union(valid_input, {
+		"stage": "release",
 	})
 }

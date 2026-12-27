@@ -210,16 +210,18 @@ The workflow supports:
 - Pull requests targeting main.
 - Manual execution through GitHub Actions.
 
-The CI workflow is split into dependent `validate` and `build` jobs. The Docker
-build, container health check and container SBOM generation run only after
-tests and the local security checks complete successfully.
+The CI workflow runs dependent `validate`, `build`, and `policy` jobs. On pushes
+to `main` only, it publishes the already-tested image to GHCR after policy
+approval, signs the exact image digest with keyless Cosign, verifies the
+signature, and runs a separate release policy gate. Pull requests do not publish
+or sign images.
 
 ### Security Practices
 
 - Least-privilege GitHub Actions permissions.
 - Feature branches for independent development.
 - Pull request reviews before merging.
-- Pinned GitHub Actions versions.
+- GitHub Actions pinned to verified commit SHAs.
 - No hardcoded credentials or API keys.
 - Docker container execution using a non-root user.
 
@@ -301,6 +303,14 @@ and report artifact/file names. The DAST/IaC workflow uploads reports under
 the stable artifact names `checkov-report`, `zap-report`, and `trivy-report`.
 These report artifacts are retained for 14 days.
 
+On pushes to `main`, the `publish-and-sign` job publishes the container image
+that passed the build smoke test and signs its immutable registry digest using
+GitHub OIDC keyless signing. Cosign verifies the signature against the
+repository's `ci.yml` workflow identity. The `release-gate` job verifies the
+signature again and requires OPA approval of the scan, commit, image digest, and
+signature metadata. Its result is uploaded as `release-gate-result`. This is a
+release authorization gate; it does not deploy the image to a runtime.
+
 ## OPA Policy Gate
 
 The CI policy job tests and evaluates `opa/pipeline.rego` against the security
@@ -308,6 +318,8 @@ report and build metadata artifacts. It denies the run if the scan did not
 complete, the report contains a high or critical finding, or the image tag and
 build metadata do not match the workflow commit SHA. The JSON decision is
 uploaded as the `opa-result` artifact; a denied decision fails the policy job.
+For main-branch release runs, the same policy additionally requires a verified
+signature and a valid digest-qualified GHCR image reference.
 
 ## API Endpoints
 
@@ -401,12 +413,10 @@ policy, Checkov, Trivy and ZAP status checks.
 
 The following capabilities are planned or undergoing integration:
 
-- Complete dependent CI and release stages.
-- Automated artifact signing and verification using Cosign.
+- Runtime deployment beyond the release authorization gate.
 - Dedicated Semgrep and Trivy enforcement policy.
-- Agentic AI vulnerability triage.
+- Automated publication/ingestion of Semgrep and AI-triage reports.
 - Automated security test generation.
-- Deployment integration beyond the CI OPA policy gate.
 - Automated dependency remediation.
 - Unified security reporting and dashboard integration.
 

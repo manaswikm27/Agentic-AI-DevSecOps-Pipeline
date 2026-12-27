@@ -49,6 +49,59 @@ deny contains "image reference does not use the expected commit tag" if {
 	input.buildMetadata.image.reference != sprintf("sentinel-supply-chain:%s", [input.expectedCommitSha])
 }
 
+deny contains "release policy requires a verified signature" if {
+	input.stage == "release"
+	object.get(input.releaseMetadata, "signatureVerified", false) != true
+}
+
+deny contains "release metadata is missing or invalid" if {
+	input.stage == "release"
+	object.get(input, "releaseMetadata", null) == null
+}
+
+deny contains "release metadata commit SHA is missing" if {
+	input.stage == "release"
+	not is_string(input.releaseMetadata.commitSha)
+}
+
+deny contains "release metadata commit SHA does not match the policy input" if {
+	input.stage == "release"
+	is_string(input.releaseMetadata.commitSha)
+	input.releaseMetadata.commitSha != input.expectedCommitSha
+}
+
+deny contains "release image digest is missing or invalid" if {
+	input.stage == "release"
+	not is_string(input.releaseMetadata.image.digest)
+}
+
+deny contains "release image digest is missing or invalid" if {
+	input.stage == "release"
+	is_string(input.releaseMetadata.image.digest)
+	not regex.match("^sha256:[0-9a-f]{64}$", input.releaseMetadata.image.digest)
+}
+
+deny contains "release image reference is missing" if {
+	input.stage == "release"
+	not is_string(input.releaseMetadata.image.reference)
+}
+
+deny contains "build metadata repository is missing" if {
+	input.stage == "release"
+	not is_string(input.buildMetadata.repository)
+}
+
+deny contains "release image reference does not match the expected registry digest" if {
+	input.stage == "release"
+	is_string(input.releaseMetadata.image.reference)
+	is_string(input.releaseMetadata.image.digest)
+	is_string(input.buildMetadata.repository)
+	input.releaseMetadata.image.reference != sprintf(
+		"ghcr.io/%s/sentinel-supply-chain@%s",
+		[lower(input.buildMetadata.repository), input.releaseMetadata.image.digest],
+	)
+}
+
 allow if {
 	count(deny) == 0
 }

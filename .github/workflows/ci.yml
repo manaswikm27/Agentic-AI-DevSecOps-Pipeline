@@ -68,7 +68,10 @@ jobs:
           exit 1
       - name: Stop smoke-test container
         if: always()
-        run: docker rm --force sentinel-smoke 2>/dev/null || true
+        run: |
+          if docker container inspect sentinel-smoke > /dev/null 2>&1; then
+            docker rm --force sentinel-smoke
+          fi
       - name: Generate container CycloneDX SBOM
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
         with:
@@ -78,6 +81,15 @@ jobs:
           output-file: artifacts/container-sbom.cdx.json
           upload-artifact: false
           upload-release-assets: false
+      - name: Save tested container image
+        run: docker save --output artifacts/container-image.tar sentinel-supply-chain:${{ github.sha }}
+      - name: Upload tested container image
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: container-image
+          path: artifacts/container-image.tar
+          if-no-files-found: error
+          retention-days: 1
       - name: Upload SBOM artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -94,6 +106,173 @@ jobs:
         with:
           name: build-metadata
           path: artifacts/build-metadata.json
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-and-sign:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [build, policy]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Download tested container image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: container-image
+          path: artifacts
+      - name: Load and publish tested image
+        id: publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          local_image="sentinel-supply-chain:${GITHUB_SHA}"
+          registry_image="ghcr.io/${GITHUB_REPOSITORY,,}/sentinel-supply-chain"
+          docker load --input artifacts/container-image.tar
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker tag "$local_image" "${registry_image}:${GITHUB_SHA}"
+          docker push "${registry_image}:${GITHUB_SHA}"
+          digest="sha256:$(docker buildx imagetools inspect --raw "${registry_image}:${GITHUB_SHA}" | sha256sum | cut -d ' ' -f 1)"
+          if ! printf '%s' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+            echo "::error::Could not determine the published image digest"
+            exit 1
+          fi
+          printf 'image=%s\n' "${registry_image}@${digest}" >> "$GITHUB_OUTPUT"
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@d7d6bc7722e3daa8354c50bcb52f4837da5e9b6a # v3.8.1
+      - name: Sign and verify published image
+        env:
+          IMAGE: ${{ steps.publish.outputs.image }}
+          IMAGE_DIGEST: ${{ steps.publish.outputs.digest }}
+        run: |
+          set -euo pipefail
+          cosign sign --yes "$IMAGE"
+          cosign verify \
+            --certificate-identity-regexp "^https://github\\.com/${GITHUB_REPOSITORY}/\\.github/workflows/ci\\.yml@refs/heads/main$" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$IMAGE" > artifacts/cosign-verification.json
+          jq -e 'type == "array" and length > 0' artifacts/cosign-verification.json > /dev/null
+          jq -n \
+            --arg commitSha "$GITHUB_SHA" \
+            --arg image "$IMAGE" \
+            --arg digest "$IMAGE_DIGEST" \
+            --arg repository "$GITHUB_REPOSITORY" \
+            --arg workflowRef "${GITHUB_WORKFLOW_REF}" \
+            --arg verifiedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{
+              schemaVersion: 1,
+              commitSha: $commitSha,
+              repository: $repository,
+              workflowRef: $workflowRef,
+              image: {reference: $image, digest: $digest},
+              signatureVerified: true,
+              verifiedAt: $verifiedAt
+            }' > artifacts/release-metadata.json
+      - name: Upload signature verification evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cosign-verification
+          path: |
+            artifacts/cosign-verification.json
+            artifacts/release-metadata.json
+          if-no-files-found: error
+          retention-days: 14
+
+  release-gate:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [publish-and-sign]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Download security report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: security-report
+          path: artifacts/security-report
+      - name: Download build metadata
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-metadata
+          path: artifacts/build-metadata
+      - name: Download signature verification evidence
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cosign-verification
+          path: artifacts/cosign-verification
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@d7d6bc7722e3daa8354c50bcb52f4837da5e9b6a # v3.8.1
+      - name: Authenticate to GHCR for verification
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Verify signature before release gate
+        run: |
+          set -euo pipefail
+          image="$(jq -er '.image.reference' artifacts/cosign-verification/release-metadata.json)"
+          cosign verify \
+            --certificate-identity-regexp "^https://github\\.com/${GITHUB_REPOSITORY}/\\.github/workflows/ci\\.yml@refs/heads/main$" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$image" > artifacts/cosign-verification/release-gate-verification.json
+          jq -e 'type == "array" and length > 0' artifacts/cosign-verification/release-gate-verification.json > /dev/null
+      - name: Set up OPA
+        uses: open-policy-agent/setup-opa@b2b258e089860efaadaaf71bf6e3aecb4a3eeff1 # v2.4.0
+        with:
+          version: 1.9.0
+      - name: Evaluate signed release policy
+        run: |
+          set -euo pipefail
+          jq -n \
+            --arg expectedCommitSha "$GITHUB_SHA" \
+            --slurpfile securityReport artifacts/security-report/security-report.json \
+            --slurpfile buildMetadata artifacts/build-metadata/build-metadata.json \
+            --slurpfile releaseMetadata artifacts/cosign-verification/release-metadata.json \
+            '{
+              stage: "release",
+              expectedCommitSha: $expectedCommitSha,
+              securityReport: $securityReport[0],
+              buildMetadata: $buildMetadata[0],
+              releaseMetadata: $releaseMetadata[0]
+            }' > artifacts/opa-release-input.json
+          opa eval \
+            --format=json \
+            --data opa/pipeline.rego \
+            --input artifacts/opa-release-input.json \
+            'data.pipeline.deny' \
+            > artifacts/opa-release-evaluation.json
+          allowed="$(opa eval \
+            --format=raw \
+            --data opa/pipeline.rego \
+            --input artifacts/opa-release-input.json \
+            'data.pipeline.allow')"
+          jq \
+            --argjson allowed "$allowed" \
+            --arg evaluatedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '.result[0].expressions[0].value as $denials |
+              {
+                status: (if $allowed then "allowed" else "denied" end),
+                allowed: $allowed,
+                denials: $denials,
+                evaluatedAt: $evaluatedAt
+              }' \
+            artifacts/opa-release-evaluation.json > artifacts/opa-release-result.json
+          cat artifacts/opa-release-result.json
+          jq -e '.allowed == true' artifacts/opa-release-result.json > /dev/null
+      - name: Upload release policy result
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-gate-result
+          path: artifacts/opa-release-result.json
           if-no-files-found: error
           retention-days: 14
 
