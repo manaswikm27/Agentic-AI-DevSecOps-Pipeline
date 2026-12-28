@@ -35,3 +35,24 @@ def test_triage_fallback_on_malformed_json(mock_call):
     # Should fall back gracefully to needs_human_review
     assert result.assessment == "needs_human_review"
     assert "LLM API failed or returned malformed output" in result.uncertainty or "failed" in result.uncertainty.lower()
+
+
+@patch("triage.TriageEngine._call_llm")
+def test_triage_without_api_key_does_not_call_external_model(mock_call):
+    engine = TriageEngine(disable_llm=True)
+    finding = NormalizedFinding(
+        finding_id="test-offline",
+        source_tool="semgrep",
+        rule_id="R3",
+        severity="HIGH",
+        file_path="server.js",
+        code_snippet="res.send(input);",
+        evidence="Potential reflected output"
+    )
+
+    result = engine.triage_finding(finding)
+
+    assert result.assessment == "needs_human_review"
+    assert result.model_used == "not-configured"
+    assert "no external model was called" in result.uncertainty
+    mock_call.assert_not_called()

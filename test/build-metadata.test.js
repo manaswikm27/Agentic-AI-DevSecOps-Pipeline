@@ -21,7 +21,18 @@ test("build metadata includes the exact image tag, run URL, and report artifacts
   assert.equal(metadata.workflow.runAttempt, 2);
   assert.equal(metadata.workflow.url, "https://github.com/parthddoke-blip/Agentic-AI-DevSecOps-Pipeline/actions/runs/456");
   assert.equal(metadata.generatedAt, "2026-12-25T00:00:00.000Z");
-  assert.deepEqual(metadata.reports.map((report) => report.artifact), ["security-report", "cyclonedx-sboms"]);
+  assert.deepEqual(metadata.reports.map((report) => report.artifact), [
+    "security-report",
+    "cyclonedx-sboms",
+    "semgrep-report",
+    "ai-triage-report",
+    "opa-result",
+    "cosign-verification",
+    "release-gate-result",
+    "checkov-report",
+    "zap-report",
+    "trivy-report"
+  ]);
 });
 
 test("build metadata rejects missing workflow context", () => {

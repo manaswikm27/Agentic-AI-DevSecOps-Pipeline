@@ -21,6 +21,31 @@ deny contains "security report contains a high or critical finding" if {
 	finding.severity in {"high", "critical"}
 }
 
+deny contains "Semgrep report is missing or invalid" if {
+	object.get(input, "semgrepReport", null) == null
+}
+
+deny contains "Semgrep scan did not complete successfully" if {
+	object.get(input.semgrepReport, "scanStatus", null) != "completed"
+}
+
+deny contains "Semgrep report results must be an array" if {
+	not is_array(object.get(input.semgrepReport, "results", null))
+}
+
+deny contains "Semgrep report contains an invalid finding" if {
+	some finding in input.semgrepReport.results
+	not is_object(finding)
+}
+
+deny contains "Semgrep report contains a high or critical finding" if {
+	some finding in input.semgrepReport.results
+	is_object(finding)
+	extra := object.get(finding, "extra", {})
+	severity := upper(object.get(extra, "severity", "INFO"))
+	severity in {"ERROR", "HIGH", "CRITICAL"}
+}
+
 deny contains "commit SHA is missing or does not match the policy input" if {
 	not is_string(input.expectedCommitSha)
 }

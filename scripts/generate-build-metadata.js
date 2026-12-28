@@ -38,6 +38,38 @@ function createBuildMetadata({
       {
         artifact: "cyclonedx-sboms",
         files: ["artifacts/sbom.cdx.json", "artifacts/container-sbom.cdx.json"]
+      },
+      {
+        artifact: "semgrep-report",
+        files: ["artifacts/semgrep-report.json"]
+      },
+      {
+        artifact: "ai-triage-report",
+        files: ["artifacts/ai-triage.json"]
+      },
+      {
+        artifact: "opa-result",
+        files: ["artifacts/opa-result.json"]
+      },
+      {
+        artifact: "cosign-verification",
+        files: ["artifacts/cosign-verification.json", "artifacts/release-metadata.json"]
+      },
+      {
+        artifact: "release-gate-result",
+        files: ["artifacts/opa-release-result.json"]
+      },
+      {
+        artifact: "checkov-report",
+        files: ["artifacts/checkov-report.json"]
+      },
+      {
+        artifact: "zap-report",
+        files: ["artifacts/zap-report.json"]
+      },
+      {
+        artifact: "trivy-report",
+        files: ["artifacts/trivy-report.json"]
       }
     ]
   };

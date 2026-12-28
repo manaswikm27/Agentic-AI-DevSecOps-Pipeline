@@ -73,9 +73,14 @@ Agentic-AI-DevSecOps-Pipeline/
 ├── ai-agent/
 │   ├── parser.py
 │   ├── run_demo.py
+│   ├── run_ci_triage.py
 │   ├── schemas.py
 │   ├── test_generator.py
-│   └── triage.py
+│   ├── triage.py
+│   └── tests/
+│       ├── test_ci_triage.py
+│       ├── test_guardrails.py
+│       └── test_parser.py
 │
 ├── docs/
 │   └── red-team-lab-guide.md
@@ -214,7 +219,8 @@ The CI workflow runs dependent `validate`, `build`, and `policy` jobs. On pushes
 to `main` only, it publishes the already-tested image to GHCR after policy
 approval, signs the exact image digest with keyless Cosign, verifies the
 signature, and runs a separate release policy gate. Pull requests do not publish
-or sign images.
+or sign images. The `validate` job also runs Semgrep, executes the AI module's
+tests, and uploads separate Semgrep and AI-triage JSON reports.
 
 ### Security Practices
 
@@ -223,6 +229,7 @@ or sign images.
 - Pull request reviews before merging.
 - GitHub Actions pinned to verified commit SHAs.
 - No hardcoded credentials or API keys.
+- Keep local `.env` files untracked; use `.env.example` as a template.
 - Docker container execution using a non-root user.
 
 ## Security Scanning
@@ -258,6 +265,15 @@ Local pattern-based checks identify potential:
 - Shell-command execution.
 
 These checks are preliminary security checks, not a replacement for comprehensive SAST tools.
+
+### Semgrep and AI triage
+
+The CI workflow runs Semgrep with the pinned CLI version and uploads its JSON
+results as `semgrep-report`. Scanner errors fail validation; high and critical
+Semgrep findings are denied by OPA. The `ai-triage-report` artifact is generated
+in offline mode: findings are marked for human review and candidate test ideas
+are included. AI triage is advisory and cannot override scanner or policy
+failures. CI does not send source snippets to an external LLM.
 
 ### Website Configuration Check
 
@@ -302,6 +318,7 @@ commit SHA, SHA-tagged image reference, workflow run ID and URL, run attempt,
 and report artifact/file names. The DAST/IaC workflow uploads reports under
 the stable artifact names `checkov-report`, `zap-report`, and `trivy-report`.
 These report artifacts are retained for 14 days.
+The CI workflow also uploads `semgrep-report` and `ai-triage-report`.
 
 On pushes to `main`, the `publish-and-sign` job publishes the container image
 that passed the build smoke test and signs its immutable registry digest using
@@ -316,8 +333,10 @@ release authorization gate; it does not deploy the image to a runtime.
 The CI policy job tests and evaluates `opa/pipeline.rego` against the security
 report and build metadata artifacts. It denies the run if the scan did not
 complete, the report contains a high or critical finding, or the image tag and
-build metadata do not match the workflow commit SHA. The JSON decision is
-uploaded as the `opa-result` artifact; a denied decision fails the policy job.
+build metadata do not match the workflow commit SHA. It also requires a
+completed Semgrep scan and denies high or critical Semgrep findings. The JSON
+decision is uploaded as the `opa-result` artifact; a denied decision fails the
+policy job.
 For main-branch release runs, the same policy additionally requires a verified
 signature and a valid digest-qualified GHCR image reference.
 
@@ -359,6 +378,54 @@ Generate SBOM:
 ```bash
 npm run sbom
 ```
+
+Run the AI module tests and generate an offline report from a Semgrep JSON report:
+
+```bash
+python -m pip install -r ai-agent/requirements.txt
+python -m pip install semgrep==1.190.0
+mkdir -p artifacts
+semgrep scan --config p/default --metrics=off --json --output artifacts/semgrep-raw.json --exclude ai-agent/.env .
+cd ai-agent
+python -m pytest tests
+cd ..
+python ai-agent/run_ci_triage.py --input artifacts/semgrep-raw.json --output artifacts/ai-triage.json --offline
+```
+
+## Clean Checkout and CI Evidence
+
+From a fresh clone, run the local checks before opening a pull request:
+
+```bash
+git clone https://github.com/parthddoke-blip/Agentic-AI-DevSecOps-Pipeline.git
+cd Agentic-AI-DevSecOps-Pipeline
+npm ci
+npm test
+npm run scan:json
+npm run sbom
+python -m pip install -r ai-agent/requirements.txt
+python -m pip install semgrep==1.190.0
+cd ai-agent
+python -m pytest tests
+cd ..
+mkdir -p artifacts
+semgrep scan --config p/default --metrics=off --json --output artifacts/semgrep-raw.json --exclude ai-agent/.env .
+python ai-agent/run_ci_triage.py --input artifacts/semgrep-raw.json --output artifacts/ai-triage.json --offline
+opa test opa/ --verbose
+```
+
+The OPA tests include both allowed and denied cases, including incomplete
+Semgrep scans, high-severity findings, missing signatures, and valid signed
+release metadata. For CI evidence, open the workflow run for the pull request
+and save its logs or screenshots alongside the run URL and commit SHA. Download
+the `security-report`, `cyclonedx-sboms`, `build-metadata`, `semgrep-report`,
+`ai-triage-report`, `opa-result`, `checkov-report`, `zap-report`, and
+`trivy-report` artifacts from the run. The signature and release-gate artifacts
+are produced only by a successful push to `main`.
+
+Dependabot update pull requests targeting `main` trigger the same pull-request
+workflows. Verify this with an actual Dependabot PR; the signing/release jobs
+remain restricted to pushes to `main`.
 
 ## Team Development
 
@@ -414,8 +481,8 @@ policy, Checkov, Trivy and ZAP status checks.
 The following capabilities are planned or undergoing integration:
 
 - Runtime deployment beyond the release authorization gate.
-- Dedicated Semgrep and Trivy enforcement policy.
-- Automated publication/ingestion of Semgrep and AI-triage reports.
+- LLM-backed AI triage; CI intentionally runs offline until an approved
+  external-model data handling approach is configured.
 - Automated security test generation.
 - Automated dependency remediation.
 - Unified security reporting and dashboard integration.

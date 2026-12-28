@@ -9,6 +9,10 @@ valid_input := {
 		"status": "completed",
 		"findings": [],
 	},
+	"semgrepReport": {
+		"scanStatus": "completed",
+		"results": [],
+	},
 	"buildMetadata": {
 		"commitSha": "abc123",
 		"image": {
@@ -96,5 +100,29 @@ test_denies_release_without_signature_metadata if {
 test_denies_release_without_metadata if {
 	not allow with input as object.union(valid_input, {
 		"stage": "release",
+	})
+}
+
+test_denies_failed_semgrep_scan if {
+	not allow with input as object.union(valid_input, {
+		"semgrepReport": {
+			"scanStatus": "failed",
+			"results": [],
+		},
+	})
+}
+
+test_denies_missing_semgrep_report if {
+	not allow with input as object.union(valid_input, {
+		"semgrepReport": null,
+	})
+}
+
+test_denies_high_severity_semgrep_finding if {
+	not allow with input as object.union(valid_input, {
+		"semgrepReport": {
+			"scanStatus": "completed",
+			"results": [{"extra": {"severity": "ERROR"}}],
+		},
 	})
 }

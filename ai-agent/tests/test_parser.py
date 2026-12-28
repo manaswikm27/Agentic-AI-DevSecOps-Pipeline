@@ -38,3 +38,42 @@ def test_parser_normalization_and_prioritization():
     assert findings[0].severity == "CRITICAL"
     assert findings[1].severity == "LOW"
     assert findings[0].rule_id == "RULE-CRIT"
+
+
+def test_parser_normalizes_semgrep_json_and_redacts_evidence():
+    raw_report = {
+        "version": "1.190.0",
+        "results": [
+            {
+                "check_id": "javascript.express.security.audit.xss",
+                "path": "server.js",
+                "start": {"line": 42},
+                "extra": {
+                    "severity": "ERROR",
+                    "message": "Possible XSS for user@example.com",
+                    "lines": "res.send(req.query.name);"
+                }
+            }
+        ],
+        "errors": []
+    }
+
+    findings = SASTParser.parse_raw_report(raw_report)
+
+    assert len(findings) == 1
+    assert findings[0].source_tool == "semgrep"
+    assert findings[0].rule_id == "javascript.express.security.audit.xss"
+    assert findings[0].severity == "HIGH"
+    assert findings[0].file_path == "server.js"
+    assert findings[0].line_number == 42
+    assert findings[0].code_snippet == "res.send(req.query.name);"
+    assert "[REDACTED_PII]" in findings[0].evidence
+
+
+def test_parser_handles_empty_semgrep_results():
+    assert SASTParser.parse_raw_report({"version": "1.190.0", "results": [], "errors": []}) == []
+
+
+def test_parser_rejects_malformed_finding_entries():
+    with pytest.raises(ValueError, match="must be an object"):
+        SASTParser.parse_raw_report({"results": ["invalid"]})
