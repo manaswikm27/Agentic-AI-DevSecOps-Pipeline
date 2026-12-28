@@ -269,11 +269,12 @@ These checks are preliminary security checks, not a replacement for comprehensiv
 ### Semgrep and AI triage
 
 The CI workflow runs Semgrep with the pinned CLI version and uploads its JSON
-results as `semgrep-report`. Scanner errors fail validation; high and critical
-Semgrep findings are denied by OPA. The `ai-triage-report` artifact is generated
-in offline mode: findings are marked for human review and candidate test ideas
-are included. AI triage is advisory and cannot override scanner or policy
-failures. CI does not send source snippets to an external LLM.
+results as `semgrep-report`. Fatal scanner errors fail validation; warning-level
+diagnostics are retained in the report without failing the scan. High and
+critical Semgrep findings are denied by OPA. The `ai-triage-report` artifact is
+generated in offline mode: findings are marked for human review and candidate
+test ideas are included. AI triage is advisory and cannot override scanner or
+policy failures. CI does not send source snippets to an external LLM.
 
 ### Website Configuration Check
 

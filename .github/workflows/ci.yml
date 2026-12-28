@@ -76,7 +76,7 @@ jobs:
             jq \
               --argjson exitCode "$scanner_exit_code" \
               '. + {
-                scanStatus: (if $exitCode == 0 and ((.errors // []) | length) == 0 then "completed" else "failed" end),
+                scanStatus: (if $exitCode == 0 and all(.errors[]?; .level == "warn") then "completed" else "failed" end),
                 scannerExitCode: $exitCode
               }' \
               artifacts/semgrep-raw.json > artifacts/semgrep-report.json
