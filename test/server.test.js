@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { createAppServer } = require("../server");
 const { createSbom, generateSbom } = require("../scripts/generate-sbom");
-const { mapAuditFindings, scanRepository, scanSource } = require("../scripts/security-scan");
+const { getNpmAuditCommand, mapAuditFindings, scanRepository, scanSource } = require("../scripts/security-scan");
 const { checkWebsite, formatHttpsRequestError, isPublicIp, makePinnedLookup, resolvePublicAddress } = require("../scripts/website-check");
 
 async function withServer(run, options = {}) {
@@ -151,6 +151,17 @@ test("reports scan failures rather than persisting a success-shaped result", asy
     scanRunner: async () => {
       throw Object.assign(new Error("npm registry unavailable"), { status: 503 });
     }
+  });
+});
+
+test("launches npm audit through the Windows command processor on Windows", () => {
+  assert.deepEqual(getNpmAuditCommand("win32", "C:\\Windows\\System32\\cmd.exe"), {
+    file: "C:\\Windows\\System32\\cmd.exe",
+    args: ["/d", "/s", "/c", "npm.cmd audit --json --omit=dev"]
+  });
+  assert.deepEqual(getNpmAuditCommand("linux", undefined), {
+    file: "npm",
+    args: ["audit", "--json", "--omit=dev"]
   });
 });
 

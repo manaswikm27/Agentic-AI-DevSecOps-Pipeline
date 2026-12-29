@@ -28,14 +28,35 @@ def redact_sensitive_data(text: str) -> str:
 class SASTParser:
     @staticmethod
     def parse_raw_report(raw_data: Dict[str, Any]) -> List[NormalizedFinding]:
+        if not isinstance(raw_data, dict):
+            raise ValueError("SAST report must be a JSON object")
+
+        if isinstance(raw_data.get("findings"), list):
+            raw_findings = raw_data["findings"]
+        elif isinstance(raw_data.get("results"), list):
+            raw_findings = raw_data["results"]
+        else:
+            runs = raw_data.get("runs")
+            raw_findings = runs[0].get("results", []) if isinstance(runs, list) and runs and isinstance(runs[0], dict) else []
+
+        if not isinstance(raw_findings, list):
+            raise ValueError("SAST report findings must be an array")
+
+        is_semgrep_report = "version" in raw_data and "results" in raw_data
         findings = []
-        # Support various JSON formats (Semgrep, SonarQube, custom SARIF-like)
-        raw_findings = raw_data.get("findings", raw_data.get("results", raw_data.get("runs", [{}])[0].get("results", [])))
-        
+
         for idx, item in enumerate(raw_findings):
-            source_tool = item.get("tool", raw_data.get("tool", "generic_sast"))
+            if not isinstance(item, dict):
+                raise ValueError(f"SAST report finding at index {idx} must be an object")
+
+            extra = item.get("extra") if isinstance(item.get("extra"), dict) else {}
+            start = item.get("start") if isinstance(item.get("start"), dict) else {}
+            source_tool = item.get(
+                "tool",
+                raw_data.get("tool", "semgrep" if is_semgrep_report else "generic_sast")
+            )
             rule_id = item.get("rule_id", item.get("check_id", item.get("ruleId", f"RULE-{idx+1}")))
-            severity_raw = str(item.get("severity", item.get("level", "MEDIUM"))).upper()
+            severity_raw = str(item.get("severity", item.get("level", extra.get("severity", "MEDIUM")))).upper()
             
             # Map severity
             severity_map = {
@@ -51,10 +72,12 @@ class SASTParser:
             severity = severity_map.get(severity_raw, "MEDIUM")
             
             file_path = item.get("file", item.get("path", item.get("filename", "unknown_file")))
-            line_number = item.get("line", item.get("start_line", item.get("line_number")))
+            line_number = item.get("line", item.get("start_line", item.get("line_number", start.get("line"))))
             
-            code_snippet = redact_sensitive_data(str(item.get("code", item.get("snippet", ""))))
-            evidence = redact_sensitive_data(str(item.get("evidence", item.get("message", "No explicit evidence provided"))))
+            code_snippet = redact_sensitive_data(str(item.get("code", item.get("snippet", extra.get("lines", "")))))
+            evidence = redact_sensitive_data(
+                str(item.get("evidence", item.get("message", extra.get("message", "No explicit evidence provided"))))
+            )
             
             finding_id = f"{source_tool}-{rule_id}-{file_path}-{line_number or 0}"
             # Clean finding_id
