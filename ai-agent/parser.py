@@ -63,7 +63,31 @@ def _extract_raw_findings(raw_data: Any) -> List[Dict[str, Any]]:
         return [item for item in raw_data["findings"] if isinstance(item, dict)]
 
     if isinstance(raw_data.get("results"), list):
-        return [item for item in raw_data["results"] if isinstance(item, dict)]
+        semgrep_findings: List[Dict[str, Any]] = []
+        for item in raw_data["results"]:
+            if not isinstance(item, dict):
+                continue
+            enriched = dict(item)
+            if "check_id" in item or "extra" in item:
+                enriched.setdefault("tool", "Semgrep")
+                enriched.setdefault("rule_id", item.get("check_id"))
+                enriched.setdefault("file_path", item.get("path"))
+
+                start = item.get("start")
+                if isinstance(start, dict) and start.get("line") is not None:
+                    enriched.setdefault("line_number", start.get("line"))
+
+                extra = item.get("extra")
+                if isinstance(extra, dict):
+                    if extra.get("severity"):
+                        enriched.setdefault("severity", extra["severity"])
+                    if extra.get("lines"):
+                        enriched.setdefault("code_snippet", extra["lines"])
+                    if extra.get("message"):
+                        enriched.setdefault("evidence", extra["message"])
+
+            semgrep_findings.append(enriched)
+        return semgrep_findings
 
     runs = raw_data.get("runs")
     if isinstance(runs, list):
