@@ -137,20 +137,48 @@ def _extract_raw_findings(raw_data: Any) -> List[Dict[str, Any]]:
 
 
 class SASTParser:
-    @staticmethod
+    
+@staticmethod
     def parse_raw_report(raw_data: Dict[str, Any]) -> List[NormalizedFinding]:
-        findings: List[NormalizedFinding] = []
+        if not isinstance(raw_data, dict):
+            raise ValueError("SAST report must be a JSON object")
+
         raw_findings = _extract_raw_findings(raw_data)
+        if not isinstance(raw_findings, list):
+            raise ValueError("SAST report findings must be an array")
+
+        is_semgrep_report = "version" in raw_data and "results" in raw_data
+        findings: List[NormalizedFinding] = []
 
         for idx, item in enumerate(raw_findings):
-            source_tool = str(item.get("tool") or raw_data.get("tool") or "generic_sast")
+            if not isinstance(item, dict):
+                raise ValueError(f"SAST report finding at index {idx} must be an object")
+
+            extra = item.get("extra") if isinstance(item.get("extra"), dict) else {}
+            start = item.get("start") if isinstance(item.get("start"), dict) else {}
+
+            default_tool = "semgrep" if is_semgrep_report else "generic_sast"
+            source_tool = str(
+                item.get("tool")
+                or raw_data.get("tool")
+                or extra.get("tool")
+                or default_tool
+            )
+
             rule_id = str(
                 item.get("rule_id")
                 or item.get("check_id")
                 or item.get("ruleId")
+                or extra.get("rule_id")
                 or f"RULE-{idx + 1}"
             )
-            severity_raw = str(item.get("severity") or item.get("level") or "MEDIUM").upper()
+
+            severity_raw = str(
+                item.get("severity")
+                or item.get("level")
+                or extra.get("severity")
+                or "MEDIUM"
+            ).upper()
             severity = SEVERITY_MAP.get(severity_raw, "MEDIUM")
 
             file_path = str(
@@ -158,21 +186,46 @@ class SASTParser:
                 or item.get("file")
                 or item.get("path")
                 or item.get("filename")
+                or start.get("path")
                 or "unknown_file"
             )
-            raw_line = item.get("line_number", item.get("line", item.get("start_line")))
+
+            raw_line = (
+                item.get("line_number")
+                if item.get("line_number") is not None
+                else item.get("line")
+                if item.get("line") is not None
+                else item.get("start_line")
+                if item.get("start_line") is not None
+                else start.get("line")
+            )
             line_number = _parse_line_number(raw_line)
+            line_token = line_number if line_number is not None else 0
 
-            raw_snippet = item.get("code_snippet", item.get("code", item.get("snippet", "")))
-            raw_evidence = item.get("evidence", item.get("message", "No explicit evidence provided"))
-            code_snippet = redact_sensitive_data(str(raw_snippet or ""))
-            evidence = redact_sensitive_data(str(raw_evidence or "No explicit evidence provided"))
+            raw_snippet = (
+                item.get("code_snippet")
+                or item.get("code")
+                or item.get("snippet")
+                or extra.get("lines")
+                or ""
+            )
+            raw_evidence = (
+                item.get("evidence")
+                or item.get("message")
+                or extra.get("message")
+                or "No explicit evidence provided"
+            )
 
-            finding_id = f"{source_tool}-{rule_id}-{file_path}-{line_number if line_number is not None else 0}"
-            finding_id = re.sub(r"[^a-zA-Z0-9_\-.]", "_", finding_id)
+            code_snippet = redact_sensitive_data(str(raw_snippet))
+            evidence = redact_sensitive_data(str(raw_evidence))
+
+            finding_id = f"{source_tool}-{rule_id}-{file_path}-{line_token}"
+            finding_id = re.sub(r"[^A-Za-z0-9_.-]", "_", finding_id)
 
             affected_component = str(item.get("component") or file_path)
-            exploitability_indicator = str(item.get("exploitability") or "Unknown")
+            exploitability_indicator = str(
+                item.get("exploitability") or extra.get("exploitability") or "unknown"
+            )
 
             findings.append(
                 NormalizedFinding(
@@ -190,7 +243,7 @@ class SASTParser:
             )
 
         return SASTParser.deduplicate_and_prioritize(findings)
-
+           
     @staticmethod
     def deduplicate_and_prioritize(findings: List[NormalizedFinding]) -> List[NormalizedFinding]:
         seen = set()

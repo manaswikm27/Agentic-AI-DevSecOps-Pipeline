@@ -132,11 +132,22 @@ function scanSource(root) {
   return { findings, filesScanned: files.length - skippedLargeFiles, skippedLargeFiles, truncated };
 }
 
+function getNpmAuditCommand(platform = process.platform, commandProcessor = process.env.ComSpec) {
+  if (platform === "win32") {
+    return {
+      file: commandProcessor || "cmd.exe",
+      args: ["/d", "/s", "/c", "npm.cmd audit --json --omit=dev"]
+    };
+  }
+  return { file: "npm", args: ["audit", "--json", "--omit=dev"] };
+}
+
 function runNpmAudit(root) {
   return new Promise((resolve, reject) => {
+    const { file, args } = getNpmAuditCommand();
     execFile(
-      "npm",
-      ["audit", "--json", "--omit=dev"],
+      file,
+      args,
       { cwd: root, timeout: 60_000, maxBuffer: 5 * 1024 * 1024, windowsHide: true },
       (error, stdout) => {
         let report;
@@ -244,4 +255,4 @@ async function scanRepository(options = {}) {
   };
 }
 
-module.exports = { mapAuditFindings, runNpmAudit, scanRepository, scanSource };
+module.exports = { getNpmAuditCommand, mapAuditFindings, runNpmAudit, scanRepository, scanSource };
