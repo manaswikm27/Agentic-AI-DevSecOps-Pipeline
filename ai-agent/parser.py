@@ -71,7 +71,7 @@ def _extract_raw_findings(raw_data: Any) -> List[Dict[str, Any]]:
         semgrep_findings: List[Dict[str, Any]] = []
         for item in raw_data["results"]:
             if not isinstance(item, dict):
-    raise ValueError("Each finding entry must be an object")
+                raise ValueError("Each finding entry must be an object")
             enriched = dict(item)
             if "check_id" in item or "extra" in item:
                 enriched.setdefault("tool", "semgrep")
