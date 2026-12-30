@@ -28,7 +28,7 @@ def test_parse_standard_semgrep_report_preserves_metadata():
 
     assert len(findings) == 1
     finding = findings[0]
-    assert finding.source_tool == "Semgrep"
+    assert finding.source_tool == "semgrep"
     assert finding.severity == "HIGH"
     assert finding.file_path == "app/main.py"
     assert finding.line_number == 42
