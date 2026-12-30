@@ -138,7 +138,7 @@ def _extract_raw_findings(raw_data: Any) -> List[Dict[str, Any]]:
 
 class SASTParser:
     
-   @staticmethod
+    @staticmethod
     def parse_raw_report(raw_data: Dict[str, Any]) -> List[NormalizedFinding]:
         if not isinstance(raw_data, dict):
             raise ValueError("SAST report must be a JSON object")
