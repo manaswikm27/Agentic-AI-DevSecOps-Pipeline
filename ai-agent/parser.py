@@ -61,11 +61,11 @@ def _extract_raw_findings(raw_data: Any) -> List[Dict[str, Any]]:
 
     if isinstance(raw_data.get("findings"), list):
         findings = []
-for item in raw_data["findings"]:
-    if not isinstance(item, dict):
-        raise ValueError("Each finding entry must be an object")
-    findings.append(item)
-return findings
+        for item in raw_data["findings"]:
+            if not isinstance(item, dict):
+                raise ValueError("Each finding entry must be an object")
+            findings.append(item)
+        return findings
 
     if isinstance(raw_data.get("results"), list):
         semgrep_findings: List[Dict[str, Any]] = []
